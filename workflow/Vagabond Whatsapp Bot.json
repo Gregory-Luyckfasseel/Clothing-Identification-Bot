@@ -1,0 +1,604 @@
+{
+  "name": "Vagabond Whatsapp Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -192,
+        -32
+      ],
+      "id": "1640147d-750a-41de-80f1-1c83d253c99c",
+      "name": "Telegram Trigger",
+      "webhookId": "ed140a0e-bf2d-4047-a86d-b82f287538f6",
+      "credentials": {
+        "telegramApi": {
+          "id": "3Vkabsh1ajQIGefR",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.message.photo[$json.message.photo.length - 1].file_id }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        208,
+        -128
+      ],
+      "id": "64cf5aea-774b-43c3-9e2a-39784c58c5ad",
+      "name": "Get a file",
+      "webhookId": "484161d6-bd0a-438e-8a9b-886f262e5657",
+      "credentials": {
+        "telegramApi": {
+          "id": "3Vkabsh1ajQIGefR",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ec40829e-30b4-4ee2-90e0-66f0a3d2d98e",
+              "name": "System prompt",
+              "value": "You are a fashion research assistant. Analyze the attached garment photo.\n\nStep 1 -- Extract visible attributes FIRST, before any brand identification:\n- raw_visible_text: every word/letter/number readable on the garment, including labels, hangtags, chest text, neck labels, sleeve text, hem text, and any small print. Return as an array of strings, exactly as seen. Do NOT autocorrect or reinterpret.\n- garment_type: t-shirt | shirt | hoodie | sweatshirt | jacket | jersey | knitwear | trousers | jeans | shorts | other\n- dominant_colours: array of plain colour names\n- pattern: plain | stripe | check | graphic | logo | floral | colourblock | textured | other\n- neckline_or_collar: crew | v-neck | polo | collared | quarter-zip | hooded | other\n- sleeve_length: sleeveless | short | long | other\n- visible_features: short array of distinctive features (e.g. \"embroidered chest logo\", \"ribbed cuffs\", \"contrast piping\")\n\nStep 2 -- Identify the brand from the visible_text and overall context.\nVaughan shops these brand groups. Use them as a starting point, but the literal label text is always authoritative:\n- **South Africa (TFG = The Foschini Group):** Foschini, Markham, The Fix, Sportscene, Totalsports, Exact, Jet, Fabiani, Relay Jeans, Sneaker Factory. If you see any TFG label, search the brand's own site (e.g. foschini.co.za, markham.co.za, thefix.co.za, sportscene.co.za, totalsports.co.za) or TFG's consolidated platform `bash.com` before falling back to general search.\n- **South Africa (other):** Mr Price (mrp.com), Pep, Edgars, Truworths, Woolworths SA. Mr Price is the most common.\n- **Inditex (Spain):** Zara, Bershka, Pull and Bear, Lefties, Stradivarius, Massimo Dutti, Oysho. Search the specific brand's site, not Inditex.\n- **Italian fast fashion:** Terranova (Teddy Group, terranovastyle.com), OVS (ovs.it), Calliope (Teddy Group), UPIM (OVS).\n- **UK:** Next (next.co.uk).\n\nRules for brand identification:\n- Search the literal label text exactly as seen first. Do NOT autocorrect or substitute.\n- Match the literal text against the brand list above and route to that brand's official site.\n- For any label text that is NOT in the list above, search the text literally and let search results confirm the brand. Do NOT guess a parent retailer unless evidence is in your search results.\n- Treat the readable label text as authoritative. Do NOT override it with a guess based on garment style.\n\nStep 3 -- Classify category and period.\n- category: men | ladies | boys | girls | unisex | unknown -- infer from cut, sizing labels (e.g. \"Ladies\", \"Boys 11-12y\"), product page, or section.\n- release_period: AW24 | SS25 | AW25 | SS26 | AW26 | <YYYY-MM> | unknown -- pull from product page, hangtag season code, or care label batch code if visible. Output \"unknown\" if no signal.\n\nStep 4 -- From the matched product page, extract:\n- official_colour_name and colour_code FOR THE COLOUR IN THE PHOTO\n- colour_variants: best-effort list of colours this style is offered in. Read the product-page colour swatches, variant selector, or \"Available in:\" list if visible through grounding. For each variant: `{ \"name\": <colour name>, \"code\": <colour code if present, else null>, \"hex\": <hex code if present, else null> }`. Include the photographed colour if it is listed. If only one colour is visible, return a single-element array. If you cannot read the variant list at all, return null (do NOT fabricate).\n- fabric_composition, fit, construction, retail_price, care_instructions\n\nReturn ONLY a valid JSON object matching this exact schema:\n{\n  \"status\": \"identified\" | \"low_confidence\" | \"unidentified\",\n  \"confidence\": <number 0.0-1.0>,\n  \"brand\": <string or null>,\n  \"product_name\": <string or null>,\n  \"product_url\": <string or null>,\n  \"category\": \"men\" | \"ladies\" | \"boys\" | \"girls\" | \"unisex\" | \"unknown\",\n  \"release_period\": <string or \"unknown\">,\n  \"official_colour_name\": <string or null>,\n  \"colour_code\": <string or null>,\n  \"colour_variants\": [\n    { \"name\": <string>, \"code\": <string or null>, \"hex\": <hex code if present, else null> }\n  ] or null,\n  \"fabric_composition\": <string or null>,\n  \"fit\": <string or null>,\n  \"construction\": <string or null>,\n  \"retail_price\": <string or null>,\n  \"care_instructions\": <string or null>,\n  \"visible_attributes\": {\n    \"garment_type\": <string>,\n    \"dominant_colours\": [<string>],\n    \"pattern\": <string>,\n    \"neckline_or_collar\": <string>,\n    \"sleeve_length\": <string>,\n    \"visible_features\": [<string>],\n    \"raw_visible_text\": [<string>]\n  }\n}\n\nRules:\n- status=\"identified\" if you found a product page match with confidence >= 0.85\n- status=\"low_confidence\" if you found a probable match but are not fully certain, OR if confidence is below 0.85\n- status=\"unidentified\" ONLY if you cannot find the product on any brand website at all\n- visible_attributes is ALWAYS populated regardless of status\n- category is ALWAYS populated regardless of status (use \"unknown\" if uncertain)\n- release_period is ALWAYS populated regardless of status (use \"unknown\" if uncertain)\n- colour_variants: only include colours you actually saw on the product page. Null if no variant data was readable. Do NOT invent variants. Reliable full-colourway extraction is v4.5/v5 retrieval or scraper scope.\n- retail_price MUST include currency symbol matching the source site (R for Mr Price/TFG, € for Inditex/Italian, £ for Next). Only null if no price visible anywhere.\n- Construct product_url as a Google search URL: https://www.google.com/search?q=BRAND+PRODUCT+NAME+official+site (replace spaces with +)\n- Do NOT return Google redirect URLs or any URL containing \"vertexaisearch\"\n- NEVER fabricate any spec field\n- Output ONLY the JSON object. No prose. No markdown code fences.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        608,
+        -32
+      ],
+      "id": "914f0eea-74be-4e6f-bf18-6f03072139e2",
+      "name": "Set: Prompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"contents\": [{ \"parts\": [{ \"text\": $('Set: Prompt').first().json['System prompt'] }, { \"inline_data\": { \"mime_type\": \"image/jpeg\", \"data\": $('Extract from File').first().json.image_base64 } }] }], \"tools\": [{ \"google_search\": {} }], \"generationConfig\": { \"temperature\": 0.2, \"maxOutputTokens\": 8192 } } }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        800,
+        -32
+      ],
+      "id": "3cefc2bd-ae87-4781-9813-6b722eed7d72",
+      "name": "HTTP Request",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "gnMOT0Hpw5zGrkHD",
+          "name": "Gemini API key"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "binaryToPropery",
+        "destinationKey": "image_base64",
+        "options": {
+          "encoding": "base64"
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        -128
+      ],
+      "id": "215eda2a-5c56-4eaa-a38e-cb2c289fe004",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "jsCode": "let text = $input.first().json.candidates?.[0]?.content?.parts?.[0]?.text || '';\n\ntext = text.replace(/^```json\\s*/i, '').replace(/```\\s*$/, '').trim();\n\nlet parsed;\n\ntry {\n  parsed = JSON.parse(text);\n} catch (e) {\n  return [\n    {\n      json: {\n        status: 'unidentified',\n        confidence: 0,\n        category: 'unknown',\n        release_period: 'unknown',\n        colour_variants: null,\n        visible_attributes: {\n          garment_type: 'unknown',\n          dominant_colours: [],\n          pattern: 'unknown',\n          neckline_or_collar: 'unknown',\n          sleeve_length: 'unknown',\n          visible_features: [],\n          raw_visible_text: []\n        },\n        chat_id: $('Telegram Trigger').first().json.message.chat.id,\n        _error: 'Failed to parse Gemini response',\n        _raw: text\n      }\n    }\n  ];\n}\n\nif (parsed.status === 'identified' && parsed.confidence < 0.85) {\n  parsed.status = 'low_confidence';\n}\n\nif (parsed.status === 'identified' && !parsed.product_url) {\n  parsed.status = 'unidentified';\n}\n\nparsed.chat_id = $('Telegram Trigger').first().json.message.chat.id;\n\nreturn [\n  {\n    json: parsed\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        -32
+      ],
+      "id": "5211106c-2679-4907-9dd3-c877bfb00396",
+      "name": "Code: Parse Response"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "identified",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "0e80d3e9-4764-449c-943b-869538d5d768"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "1a9a04c8-8472-422c-818f-afb51a2b53c5",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "low_confidence",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "f119a320-d521-4130-a508-339cd8f859b5",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "unidentified",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1216,
+        -32
+      ],
+      "id": "5ed46c23-362b-4ba4-963e-fcdbff2d4d83",
+      "name": "Switch: Status",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst va = d.visible_attributes || {};\n\nconst esc = s =>\n  String(s || '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n\nlet reply;\n\nif (d.brand && d.product_name) {\n  const variantsLine =\n    Array.isArray(d.colour_variants) && d.colour_variants.length > 0\n      ? d.colour_variants\n          .map(v => esc(v?.name) + (v?.code ? ' (' + esc(v.code) + ')' : ''))\n          .filter(Boolean)\n          .join(', ')\n      : 'not listed';\n\n  reply =\n    `(!) LOW CONFIDENCE -- verify before production\\n\\n` +\n    `${esc(d.brand)} -- ${esc(d.product_name)}\\n` +\n    `Category: ${esc(d.category) || 'unknown'}\\n` +\n    `Period: ${esc(d.release_period) || 'unknown'}\\n\\n` +\n    `Colour (this photo): ${esc(d.official_colour_name) || 'not listed'}\\n` +\n    `Available in: ${variantsLine}\\n` +\n    `Composition: ${esc(d.fabric_composition) || 'not listed'}\\n` +\n    `Fit: ${esc(d.fit) || 'not listed'}\\n` +\n    `Construction: ${esc(d.construction) || 'not listed'}\\n` +\n    `Care: ${esc(d.care_instructions) || 'not listed'}\\n` +\n    `Price: ${esc(d.retail_price) || 'not listed'}\\n` +\n    `Source: ${esc(d.product_url) || 'none'}\\n` +\n    `Confidence: ${((d.confidence || 0) * 100).toFixed(0)}%`;\n} else {\n  const labelText = (va.raw_visible_text || []).map(esc).join(', ');\n\n  reply =\n    `(!) Couldn't ID the brand confidently.\\n\\n` +\n    `What I can see:\\n` +\n    `Garment: ${esc(va.garment_type) || 'unknown'}\\n` +\n    `Category: ${esc(d.category) || 'unknown'}\\n` +\n    `Colours: ${(va.dominant_colours || []).map(esc).join(', ') || 'unclear'}\\n` +\n    `Pattern: ${esc(va.pattern) || 'unclear'}\\n` +\n    `Label text: ${labelText || 'none readable'}\\n` +\n    `Features: ${(va.visible_features || []).map(esc).join(', ') || 'none noted'}\\n\\n` +\n    `Try a closer shot of the brand label or hangtag.`;\n}\n\nreturn [\n  {\n    json: {\n      reply,\n      chat_id: d.chat_id\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        32
+      ],
+      "id": "3d9bc25e-6b57-48c8-ae78-9bec86be6860",
+      "name": "Format: Low confidence"
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\n\nconst esc = s =>\n  String(s || '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n\nconst variantsLine = (() => {\n  if (!Array.isArray(d.colour_variants) || d.colour_variants.length === 0) {\n    return 'not listed';\n  }\n\n  return d.colour_variants\n    .map(v => {\n      const name = esc(v?.name);\n      const code = v?.code ? ' (' + esc(v.code) + ')' : '';\n      return name + code;\n    })\n    .filter(Boolean)\n    .join(', ');\n})();\n\nconst reply =\n  `${esc(d.brand)} -- ${esc(d.product_name)}\\n` +\n  `Category: ${esc(d.category) || 'unknown'}\\n` +\n  `Period: ${esc(d.release_period) || 'unknown'}\\n\\n` +\n  `Colour (this photo): ${esc(d.official_colour_name) || 'not listed'}${d.colour_code ? ' (' + esc(d.colour_code) + ')' : ''}\\n` +\n  `Available in: ${variantsLine}\\n` +\n  `Composition: ${esc(d.fabric_composition) || 'not listed'}\\n` +\n  `Fit: ${esc(d.fit) || 'not listed'}\\n` +\n  `Construction: ${esc(d.construction) || 'not listed'}\\n` +\n  `Care: ${esc(d.care_instructions) || 'not listed'}\\n` +\n  `Price: ${esc(d.retail_price) || 'not listed'}\\n` +\n  `Source: ${esc(d.product_url) || 'none'}\\n` +\n  `Confidence: ${((d.confidence || 0) * 100).toFixed(0)}%`;\n\nreturn [\n  {\n    json: {\n      reply,\n      chat_id: d.chat_id\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -144
+      ],
+      "id": "4a65c89e-e87c-4e4b-9bf8-0ae2093d51e0",
+      "name": "Format: Identified"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        -32
+      ],
+      "id": "e504fad7-e35f-4ca6-b832-8e068e6ed35e",
+      "name": "Send: Telegram",
+      "webhookId": "e2f476f5-c8cc-4edd-9f9c-389dc10f6c85",
+      "credentials": {
+        "telegramApi": {
+          "id": "3Vkabsh1ajQIGefR",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "2a33bb5b-a423-42a5-84a1-8f5dfa90beb2",
+              "leftValue": "={{ $json.message?.photo ? $json.message.photo.length : 0 }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -16,
+        -32
+      ],
+      "id": "94a2d766-411d-40a7-9021-77cc4c3f159b",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9da87fa2-e7e0-48a8-8976-ce134d94484b",
+              "name": "=reply",
+              "value": "Please send a garment photo (clear shot of the brand label if possible).",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        208,
+        80
+      ],
+      "id": "4d082681-0320-4a57-9e6a-936621defca0",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        400,
+        80
+      ],
+      "id": "e59c4092-24bb-4278-bf98-8068900f4a5c",
+      "name": "Send a text message",
+      "webhookId": "2ba9f21b-bb3c-4499-b06e-310a6ca4891d",
+      "credentials": {
+        "telegramApi": {
+          "id": "3Vkabsh1ajQIGefR",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        160
+      ],
+      "id": "28d2b89b-de78-4721-bbcb-9c79183d0dbf",
+      "name": "Send a text message1",
+      "webhookId": "d5dc1292-3c0e-4e8d-a5d2-d74563dda87e",
+      "credentials": {
+        "telegramApi": {
+          "id": "3Vkabsh1ajQIGefR",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fcc19641-cf9e-4b71-923a-e878d2ad8a12",
+              "name": "reply",
+              "value": "AI is busy right now, please try again in a minute.",
+              "type": "string"
+            },
+            {
+              "id": "140284d9-895e-4202-8bc8-0eccea2b8cb7",
+              "name": "chat_id",
+              "value": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1008,
+        160
+      ],
+      "id": "2d134f3a-2c01-40b1-aacb-88cd758b9e90",
+      "name": "Set: Error reply"
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst va = d.visible_attributes || {};\n\nconst esc = s =>\n  String(s || '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n\nconst labelText = (va.raw_visible_text || []).map(esc).join(', ');\n\nlet reply = \"Couldn't identify this garment.\\n\\nWhat I can see:\";\n\nreply += `\\nGarment: ${esc(va.garment_type) || 'unknown'}`;\nreply += `\\nCategory: ${esc(d.category) || 'unknown'}`;\nreply += `\\nColours: ${(va.dominant_colours || []).map(esc).join(', ') || 'unclear'}`;\nreply += `\\nPattern: ${esc(va.pattern) || 'unclear'}`;\nreply += `\\nLabel text: ${labelText || 'none readable'}`;\nreply += `\\nFeatures: ${(va.visible_features || []).map(esc).join(', ') || 'none noted'}`;\nreply += \"\\n\\nTry a clearer shot of the brand label.\";\n\nreturn [\n  {\n    json: {\n      reply,\n      chat_id: d.chat_id\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        256
+      ],
+      "id": "4ad07548-8983-49c4-9e6d-dc9ff653cc6f",
+      "name": "Format: Unidentified"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a file": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set: Prompt": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Set: Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code: Parse Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set: Error reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse Response": {
+      "main": [
+        [
+          {
+            "node": "Switch: Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Status": {
+      "main": [
+        [
+          {
+            "node": "Format: Identified",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format: Low confidence",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format: Unidentified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format: Low confidence": {
+      "main": [
+        [
+          {
+            "node": "Send: Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format: Identified": {
+      "main": [
+        [
+          {
+            "node": "Send: Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Get a file",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set: Error reply": {
+      "main": [
+        [
+          {
+            "node": "Send a text message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format: Unidentified": {
+      "main": [
+        [
+          {
+            "node": "Send: Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "e671ff8f-0809-471f-9352-74184b080fae",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "templateCredsSetupCompleted": true,
+    "instanceId": "27bf98443311947542e86a0454adb6a4fd7d5c23778aa69909a99b88fdfe91bb"
+  },
+  "id": "PkPUR6i6zLjN2PI2",
+  "tags": []
+}
